@@ -23,13 +23,17 @@ function app() {
         historyStacked: false,
         searchQuery: '',
         categoryFilter: '',
+        expandedAccount: null,
+        balanceHistories: {},
 
         accountModal: false,
         editingAccount: null,
         accountForm: { name: '', category: '', currency: 'RUB', note: '' },
 
         balanceModal: false,
+        balanceFormMode: 'new',
         selectedAccount: null,
+        editingBalanceId: null,
         balanceForm: { date: '', amount: '' },
 
         charts: {},
@@ -118,7 +122,8 @@ function app() {
             if (val == null) return '—';
             const num = Number(val);
             if (isNaN(num)) return '—';
-            return num.toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+            const fixed = Math.round(num * 100) / 100;
+            return fixed.toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
         },
 
         async api(url, options = {}) {
@@ -137,6 +142,18 @@ function app() {
                 this.accounts = await this.api('/api/accounts');
                 this.allCategories = [...new Set(this.accounts.map(a => a.category).filter(Boolean))].sort();
                 this.filterAccounts();
+            } catch (e) { console.error(e); }
+        },
+
+        async toggleBalanceHistory(accountId) {
+            if (this.expandedAccount === accountId) {
+                this.expandedAccount = null;
+                return;
+            }
+            this.expandedAccount = accountId;
+            try {
+                const balances = await this.api(`/api/balances/account/${accountId}`);
+                this.balanceHistories[accountId] = balances;
             } catch (e) { console.error(e); }
         },
 
@@ -175,6 +192,8 @@ function app() {
             if (!confirm('Удалить счёт и все записи баланса?')) return;
             try {
                 await this.api(`/api/accounts/${id}`, { method: 'DELETE' });
+                this.expandedAccount = null;
+                delete this.balanceHistories[id];
                 await this.loadAccounts();
                 await this.loadSummary();
                 this.$nextTick(() => {
@@ -187,17 +206,55 @@ function app() {
 
         openBalanceForm(acc) {
             this.selectedAccount = acc;
+            this.balanceFormMode = 'new';
+            this.editingBalanceId = null;
             this.balanceForm = { date: new Date().toISOString().slice(0, 10), amount: '' };
+            this.balanceModal = true;
+        },
+
+        editBalance(b) {
+            this.selectedAccount = this.accounts.find(a => a.id === b.account_id);
+            this.balanceFormMode = 'edit';
+            this.editingBalanceId = b.id;
+            this.balanceForm = { date: b.date, amount: String(b.amount) };
             this.balanceModal = true;
         },
 
         async saveBalance() {
             try {
-                await this.api('/api/balances', {
-                    method: 'POST',
-                    body: JSON.stringify({ account_id: this.selectedAccount.id, date: this.balanceForm.date, amount: parseFloat(this.balanceForm.amount) }),
-                });
+                if (this.balanceFormMode === 'edit' && this.editingBalanceId) {
+                    await this.api(`/api/balances/${this.editingBalanceId}`, {
+                        method: 'PUT',
+                        body: JSON.stringify({ date: this.balanceForm.date, amount: parseFloat(this.balanceForm.amount) }),
+                    });
+                } else {
+                    await this.api('/api/balances', {
+                        method: 'POST',
+                        body: JSON.stringify({ account_id: this.selectedAccount.id, date: this.balanceForm.date, amount: parseFloat(this.balanceForm.amount) }),
+                    });
+                }
                 this.balanceModal = false;
+                this.editingBalanceId = null;
+                if (this.selectedAccount && this.expandedAccount === this.selectedAccount.id) {
+                    await this.toggleBalanceHistory(this.selectedAccount.id);
+                }
+                await this.loadAccounts();
+                await this.loadSummary();
+                this.$nextTick(() => {
+                    requestAnimationFrame(() => {
+                        if (this.activeTab === 'overview') this.loadAllOverviewCharts();
+                    });
+                });
+            } catch (e) { alert('Ошибка: ' + e.message); }
+        },
+
+        async deleteBalance(balanceId, accountId) {
+            if (!confirm('Удалить запись баланса?')) return;
+            try {
+                await this.api(`/api/balances/${balanceId}`, { method: 'DELETE' });
+                if (this.expandedAccount === accountId) {
+                    await this.toggleBalanceHistory(accountId);
+                }
                 await this.loadAccounts();
                 await this.loadSummary();
                 this.$nextTick(() => {
@@ -348,14 +405,8 @@ function app() {
                             },
                         },
                         scales: {
-                            x: {
-                                ticks: { color: this.textColor(), font: { size: 10 } },
-                                grid: { display: false },
-                            },
-                            y: {
-                                ticks: { color: this.textColor(), font: { size: 10 }, callback: v => this.formatMoney(v) },
-                                grid: { color: this.gridColor() },
-                            },
+                            x: { ticks: { color: this.textColor(), font: { size: 10 } }, grid: { display: false } },
+                            y: { ticks: { color: this.textColor(), font: { size: 10 }, callback: v => this.formatMoney(v) }, grid: { color: this.gridColor() } },
                         },
                     },
                 });
@@ -591,22 +642,13 @@ function app() {
             };
             if (horizontal) {
                 opts.scales = {
-                    x: {
-                        ticks: { color: this.textColor(), font: { size: 10 }, callback: v => this.formatMoney(v) },
-                        grid: { color: this.gridColor() },
-                    },
-                    y: {
-                        ticks: { color: this.textColor(), font: { size: 11 } },
-                        grid: { display: false },
-                    },
+                    x: { ticks: { color: this.textColor(), font: { size: 10 }, callback: v => this.formatMoney(v) }, grid: { color: this.gridColor() } },
+                    y: { ticks: { color: this.textColor(), font: { size: 11 } }, grid: { display: false } },
                 };
             } else {
                 opts.scales = {
                     x: { ticks: { color: this.textColor(), font: { size: 10 } }, grid: { display: false } },
-                    y: {
-                        ticks: { color: this.textColor(), font: { size: 10 }, callback: v => this.formatMoney(v) },
-                        grid: { color: this.gridColor() },
-                    },
+                    y: { ticks: { color: this.textColor(), font: { size: 10 }, callback: v => this.formatMoney(v) }, grid: { color: this.gridColor() } },
                 };
             }
             return opts;

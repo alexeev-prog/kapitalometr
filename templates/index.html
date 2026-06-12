@@ -83,7 +83,6 @@
     <main class="flex-1 overflow-y-auto pb-20 md:pb-0">
 
         <div x-show="activeTab === 'overview'" class="p-4 md:p-8 space-y-5">
-
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-4">
                     <p class="text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-1.5">Чистый капитал</p>
@@ -166,50 +165,6 @@
                     <div class="h-64"><canvas id="monthlyMiniChart"></canvas></div>
                 </div>
             </div>
-
-            <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark">
-                <div class="px-5 py-3 border-b border-border-light dark:border-border-dark flex items-center justify-between">
-                    <p class="text-xs font-medium uppercase tracking-wider">Счета</p>
-                    <div class="flex items-center gap-3">
-                        <input x-model="searchQuery" @input="filterAccounts()" placeholder="Поиск..."
-                               class="bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-3 py-1.5 text-xs w-40 outline-none focus:border-accent-light dark:focus:border-accent-dark transition-colors placeholder:text-muted-light dark:placeholder:text-muted-dark">
-                        <select x-model="categoryFilter" @change="filterAccounts()"
-                                class="bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-3 py-1.5 text-xs outline-none">
-                            <option value="">Все категории</option>
-                            <template x-for="cat in allCategories" :key="cat">
-                                <option :value="cat" x-text="cat"></option>
-                            </template>
-                        </select>
-                    </div>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-xs">
-                        <thead>
-                            <tr class="text-left text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider border-b border-border-light dark:border-border-dark">
-                                <th class="px-5 py-2.5 font-medium">Название</th>
-                                <th class="px-5 py-2.5 font-medium">Категория</th>
-                                <th class="px-5 py-2.5 font-medium">Валюта</th>
-                                <th class="px-5 py-2.5 font-medium text-right">Баланс</th>
-                                <th class="px-5 py-2.5 font-medium">Статус</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <template x-for="acc in filteredAccounts" :key="acc.id">
-                                <tr class="border-b border-border-light dark:border-border-dark hover:bg-elevated-light dark:hover:bg-elevated-dark transition-colors">
-                                    <td class="px-5 py-2.5 font-medium" x-text="acc.name"></td>
-                                    <td class="px-5 py-2.5 text-muted-light dark:text-muted-dark" x-text="acc.category || '—'"></td>
-                                    <td class="px-5 py-2.5 text-muted-light dark:text-muted-dark font-mono" x-text="acc.currency"></td>
-                                    <td class="px-5 py-2.5 text-right font-mono tabular-nums" x-text="formatMoney(acc.balance || 0)"></td>
-                                    <td class="px-5 py-2.5">
-                                        <span :class="acc.is_active ? 'text-positive-light dark:text-positive-dark' : 'text-muted-light dark:text-muted-dark'"
-                                              class="font-mono text-[11px]" x-text="acc.is_active ? 'активен' : 'архив'"></span>
-                                    </td>
-                                </tr>
-                            </template>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
         </div>
 
         <div x-show="activeTab === 'accounts'" class="p-4 md:p-8 space-y-5">
@@ -261,6 +216,27 @@
                                     class="px-3 py-2 text-[11px] text-negative-light dark:text-negative-dark border border-border-light dark:border-border-dark hover:border-negative-light dark:hover:border-negative-dark transition-colors">
                                 <i class="ri-delete-bin-line"></i>
                             </button>
+                        </div>
+                        <button @click="toggleBalanceHistory(acc.id)"
+                                class="text-[11px] text-muted-light dark:text-muted-dark hover:text-accent-light dark:hover:text-accent-dark transition-colors text-left flex items-center gap-1">
+                            <i :class="expandedAccount === acc.id ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'"></i>
+                            <span>История балансов</span>
+                        </button>
+                        <div x-show="expandedAccount === acc.id" class="space-y-2 max-h-48 overflow-y-auto">
+                            <template x-for="b in balanceHistories[acc.id] || []" :key="b.id">
+                                <div class="flex items-center justify-between text-[11px] bg-elevated-light dark:bg-elevated-dark px-3 py-2 border border-border-light dark:border-border-dark">
+                                    <span class="text-muted-light dark:text-muted-dark" x-text="b.date"></span>
+                                    <span class="font-mono tabular-nums" x-text="formatMoney(b.amount)"></span>
+                                    <div class="flex gap-1">
+                                        <button @click="editBalance(b)" class="text-muted-light dark:text-muted-dark hover:text-accent-light dark:hover:text-accent-dark">
+                                            <i class="ri-edit-line"></i>
+                                        </button>
+                                        <button @click="deleteBalance(b.id, acc.id)" class="text-negative-light dark:text-negative-dark hover:opacity-80">
+                                            <i class="ri-close-line"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </template>
                         </div>
                     </div>
                 </template>
@@ -339,7 +315,7 @@
 <div x-show="balanceModal" class="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm" @click.self="balanceModal = false">
     <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-8 w-full max-w-md">
         <h3 class="text-sm font-semibold uppercase tracking-wider mb-1"
-            x-text="'Баланс: ' + (selectedAccount?.name || '')"></h3>
+            x-text="balanceFormMode === 'edit' ? 'Редактировать баланс' : 'Баланс: ' + (selectedAccount?.name || '')"></h3>
         <p class="text-xs text-muted-light dark:text-muted-dark mb-8 font-mono" x-text="selectedAccount?.currency"></p>
         <form @submit.prevent="saveBalance()" class="space-y-5">
             <div>
