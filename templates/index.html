@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ru" class="h-full" :class="{ 'dark': dark }" x-data="app()" x-init="init()">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Капиталометр</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.3.0/fonts/remixicon.css">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        bg: { light: '#f5f5f5', dark: '#0d1117' },
+                        surface: { light: '#ffffff', dark: '#161b22' },
+                        elevated: { light: '#fafafa', dark: '#1c2129' },
+                        border: { light: '#e5e5e5', dark: '#30363d' },
+                        muted: { light: '#777777', dark: '#8b949e' },
+                        accent: { light: '#1a1a1a', dark: '#e6edf3' },
+                        positive: { light: '#16a34a', dark: '#3fb950' },
+                        negative: { light: '#dc2626', dark: '#f85149' },
+                        blue: { light: '#2563eb', dark: '#58a6ff' },
+                        orange: { light: '#d97706', dark: '#d2991d' },
+                        purple: { light: '#7c3aed', dark: '#bc8cff' },
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="h-full bg-bg-light dark:bg-bg-dark text-accent-light dark:text-accent-dark antialiased transition-colors">
+
+<div class="flex h-full">
+
+    <aside class="w-56 bg-surface-light dark:bg-surface-dark border-r border-border-light dark:border-border-dark flex flex-col shrink-0 hidden md:flex transition-colors">
+        <div class="px-5 py-5 border-b border-border-light dark:border-border-dark">
+            <div class="flex items-center gap-2">
+                <div class="w-6 h-6 bg-accent-light dark:bg-accent-dark flex items-center justify-center">
+                    <span class="text-[10px] font-bold text-surface-light dark:text-surface-dark">K</span>
+                </div>
+                <div>
+                    <h1 class="text-xs font-semibold tracking-wider uppercase">Капиталометр</h1>
+                    <p class="text-[10px] text-muted-light dark:text-muted-dark mt-0.5">v1.0.0</p>
+                </div>
+            </div>
+        </div>
+        <nav class="flex-1 py-3 space-y-0.5 px-2">
+            <template x-for="tab in tabs" :key="tab.id">
+                <button @click="switchTab(tab.id)"
+                        :class="activeTab === tab.id
+                            ? 'bg-elevated-light dark:bg-elevated-dark text-accent-light dark:text-accent-dark border-l-[3px] border-blue-light dark:border-blue-dark pl-[13px]'
+                            : 'text-muted-light dark:text-muted-dark hover:text-accent-light dark:hover:text-accent-dark hover:bg-elevated-light dark:hover:bg-elevated-dark border-l-[3px] border-transparent pl-[13px]'"
+                        class="w-full flex items-center gap-3 px-3 py-2.5 text-xs font-medium transition-all">
+                    <i :class="tab.icon" class="text-base"></i>
+                    <span x-text="tab.label"></span>
+                </button>
+            </template>
+        </nav>
+        <div class="px-5 py-3 border-t border-border-light dark:border-border-dark flex items-center justify-between">
+            <button @click="dark = !dark; localStorage.setItem('theme', dark ? 'dark' : 'light')"
+                    class="text-muted-light dark:text-muted-dark hover:text-accent-light dark:hover:text-accent-dark transition-colors">
+                <i class="ri-contrast-2-line text-lg"></i>
+            </button>
+            <span class="text-[10px] text-muted-light dark:text-muted-dark">SQLite</span>
+        </div>
+    </aside>
+
+    <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-surface-light dark:bg-surface-dark border-t border-border-light dark:border-border-dark z-40 flex transition-colors">
+        <template x-for="tab in tabs" :key="tab.id">
+            <button @click="switchTab(tab.id)"
+                    :class="activeTab === tab.id ? 'text-blue-light dark:text-blue-dark' : 'text-muted-light dark:text-muted-dark'"
+                    class="flex-1 flex flex-col items-center py-2.5 text-[10px] gap-0.5 transition-colors">
+                <i :class="tab.icon" class="text-lg"></i>
+                <span x-text="tab.mobileLabel || tab.label"></span>
+            </button>
+        </template>
+    </nav>
+
+    <main class="flex-1 overflow-y-auto pb-20 md:pb-0">
+
+        <div x-show="activeTab === 'overview'" class="p-4 md:p-8 space-y-5">
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-4">
+                    <p class="text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-1.5">Чистый капитал</p>
+                    <p class="text-xl font-mono font-semibold tabular-nums" x-text="formatMoney(summary.total)">—</p>
+                </div>
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-4">
+                    <p class="text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-1.5">Изменение</p>
+                    <div class="flex items-center gap-2">
+                        <i :class="summary.change_percent >= 0 ? 'ri-arrow-up-line text-positive-light dark:text-positive-dark' : 'ri-arrow-down-line text-negative-light dark:text-negative-dark'" class="text-lg"></i>
+                        <span :class="summary.change_percent >= 0 ? 'text-positive-light dark:text-positive-dark' : 'text-negative-light dark:text-negative-dark'"
+                              class="text-xl font-mono font-semibold tabular-nums">
+                            <span x-text="Math.abs(summary.change_percent).toFixed(1) + '%'"></span>
+                        </span>
+                    </div>
+                </div>
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-4">
+                    <p class="text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-1.5">Счетов</p>
+                    <p class="text-xl font-mono font-semibold tabular-nums" x-text="filteredAccounts.length">—</p>
+                </div>
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-4">
+                    <p class="text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-1.5">Период</p>
+                    <div class="flex gap-0.5">
+                        <template x-for="p in periods" :key="p.value">
+                            <button @click="period = p.value; refreshOverview()"
+                                    :class="period === p.value ? 'bg-accent-light dark:bg-accent-dark text-surface-light dark:text-surface-dark' : 'text-muted-light dark:text-muted-dark hover:bg-elevated-light dark:hover:bg-elevated-dark'"
+                                    class="px-2.5 py-1 text-[11px] font-mono font-medium transition-colors"
+                                    x-text="p.label"></button>
+                        </template>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-5">
+                <div class="flex items-center gap-6">
+                    <p class="text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider">Динамика за период</p>
+                    <div class="flex items-center gap-4">
+                        <div class="flex items-center gap-2">
+                            <i :class="summary.change_absolute >= 0 ? 'ri-arrow-up-fill text-positive-light dark:text-positive-dark' : 'ri-arrow-down-fill text-negative-light dark:text-negative-dark'" class="text-2xl"></i>
+                            <span class="font-mono text-sm tabular-nums"
+                                  :class="summary.change_absolute >= 0 ? 'text-positive-light dark:text-positive-dark' : 'text-negative-light dark:text-negative-dark'"
+                                  x-text="(summary.change_absolute >= 0 ? '+' : '') + formatMoney(summary.change_absolute)"></span>
+                        </div>
+                        <div class="w-px h-6 bg-border-light dark:bg-border-dark"></div>
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-16 h-1.5 bg-border-light dark:bg-border-dark">
+                                <div class="h-full bg-positive-light dark:bg-positive-dark transition-all"
+                                     :style="'width:' + Math.min(Math.abs(summary.change_percent), 100) + '%'"></div>
+                            </div>
+                            <span class="text-[11px] text-muted-light dark:text-muted-dark font-mono"
+                                  x-text="Math.abs(summary.change_percent).toFixed(1) + '%'"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-5">
+                    <div class="flex items-center justify-between mb-4">
+                        <p class="text-xs font-medium uppercase tracking-wider">Динамика капитала</p>
+                        <button @click="historyStacked = !historyStacked; loadHistoryChart()"
+                                class="text-[11px] text-muted-light dark:text-muted-dark hover:text-accent-light dark:hover:text-accent-dark transition-colors">
+                            <span x-text="historyStacked ? 'Общий' : 'По категориям'"></span>
+                        </button>
+                    </div>
+                    <div class="h-72"><canvas id="historyChart"></canvas></div>
+                </div>
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-5">
+                    <p class="text-xs font-medium uppercase tracking-wider mb-4">Вклад категорий (Waterfall)</p>
+                    <div class="h-72"><canvas id="waterfallChart"></canvas></div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-5">
+                    <p class="text-xs font-medium uppercase tracking-wider mb-4">Распределение по категориям</p>
+                    <div class="h-64"><canvas id="breakdownChart"></canvas></div>
+                </div>
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-5">
+                    <p class="text-xs font-medium uppercase tracking-wider mb-4">Помесячный прирост</p>
+                    <div class="h-64"><canvas id="monthlyMiniChart"></canvas></div>
+                </div>
+            </div>
+
+            <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark">
+                <div class="px-5 py-3 border-b border-border-light dark:border-border-dark flex items-center justify-between">
+                    <p class="text-xs font-medium uppercase tracking-wider">Счета</p>
+                    <div class="flex items-center gap-3">
+                        <input x-model="searchQuery" @input="filterAccounts()" placeholder="Поиск..."
+                               class="bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-3 py-1.5 text-xs w-40 outline-none focus:border-accent-light dark:focus:border-accent-dark transition-colors placeholder:text-muted-light dark:placeholder:text-muted-dark">
+                        <select x-model="categoryFilter" @change="filterAccounts()"
+                                class="bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-3 py-1.5 text-xs outline-none">
+                            <option value="">Все категории</option>
+                            <template x-for="cat in allCategories" :key="cat">
+                                <option :value="cat" x-text="cat"></option>
+                            </template>
+                        </select>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs">
+                        <thead>
+                            <tr class="text-left text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider border-b border-border-light dark:border-border-dark">
+                                <th class="px-5 py-2.5 font-medium">Название</th>
+                                <th class="px-5 py-2.5 font-medium">Категория</th>
+                                <th class="px-5 py-2.5 font-medium">Валюта</th>
+                                <th class="px-5 py-2.5 font-medium text-right">Баланс</th>
+                                <th class="px-5 py-2.5 font-medium">Статус</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="acc in filteredAccounts" :key="acc.id">
+                                <tr class="border-b border-border-light dark:border-border-dark hover:bg-elevated-light dark:hover:bg-elevated-dark transition-colors">
+                                    <td class="px-5 py-2.5 font-medium" x-text="acc.name"></td>
+                                    <td class="px-5 py-2.5 text-muted-light dark:text-muted-dark" x-text="acc.category || '—'"></td>
+                                    <td class="px-5 py-2.5 text-muted-light dark:text-muted-dark font-mono" x-text="acc.currency"></td>
+                                    <td class="px-5 py-2.5 text-right font-mono tabular-nums" x-text="formatMoney(acc.balance || 0)"></td>
+                                    <td class="px-5 py-2.5">
+                                        <span :class="acc.is_active ? 'text-positive-light dark:text-positive-dark' : 'text-muted-light dark:text-muted-dark'"
+                                              class="font-mono text-[11px]" x-text="acc.is_active ? 'активен' : 'архив'"></span>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div x-show="activeTab === 'accounts'" class="p-4 md:p-8 space-y-5">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <h2 class="text-xs font-medium uppercase tracking-wider">Управление счетами</h2>
+                    <input x-model="searchQuery" @input="filterAccounts()" placeholder="Поиск..."
+                           class="bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-3 py-1.5 text-xs w-44 outline-none focus:border-accent-light dark:focus:border-accent-dark transition-colors placeholder:text-muted-light dark:placeholder:text-muted-dark">
+                    <select x-model="categoryFilter" @change="filterAccounts()"
+                            class="bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-3 py-1.5 text-xs outline-none">
+                        <option value="">Все категории</option>
+                        <template x-for="cat in allCategories" :key="cat">
+                            <option :value="cat" x-text="cat"></option>
+                        </template>
+                    </select>
+                </div>
+                <button @click="openAccountForm()"
+                        class="bg-accent-light dark:bg-accent-dark text-surface-light dark:text-surface-dark px-5 py-2 text-xs font-semibold uppercase tracking-wider hover:opacity-85 transition-opacity">
+                    + Добавить
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                <template x-for="acc in filteredAccounts" :key="acc.id">
+                    <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-5 flex flex-col gap-4 hover:border-muted-light dark:hover:border-muted-dark transition-colors">
+                        <div class="flex items-start justify-between">
+                            <div>
+                                <p class="font-medium text-sm" x-text="acc.name"></p>
+                                <p class="text-[11px] text-muted-light dark:text-muted-dark mt-0.5">
+                                    <span x-text="acc.category || 'без категории'"></span>
+                                    <span class="mx-1.5">·</span>
+                                    <span class="font-mono" x-text="acc.currency"></span>
+                                </p>
+                            </div>
+                            <span :class="acc.is_active ? 'text-positive-light dark:text-positive-dark' : 'text-muted-light dark:text-muted-dark'"
+                                  class="text-[11px] font-mono" x-text="acc.is_active ? 'акт' : 'арх'"></span>
+                        </div>
+                        <p class="text-xl font-mono font-semibold tabular-nums" x-text="formatMoney(acc.balance || 0)"></p>
+                        <div class="flex gap-2 mt-auto pt-4 border-t border-border-light dark:border-border-dark">
+                            <button @click="openBalanceForm(acc)"
+                                    class="flex-1 bg-positive-light dark:bg-positive-dark text-white dark:text-bg-dark px-3 py-2 text-[11px] font-semibold uppercase tracking-wider hover:opacity-85 transition-opacity">
+                                Баланс
+                            </button>
+                            <button @click="editAccount(acc)"
+                                    class="px-3 py-2 text-[11px] text-muted-light dark:text-muted-dark hover:text-accent-light dark:hover:text-accent-dark border border-border-light dark:border-border-dark hover:border-muted-light dark:hover:border-muted-dark transition-colors">
+                                <i class="ri-edit-line"></i>
+                            </button>
+                            <button @click="deleteAccount(acc.id)"
+                                    class="px-3 py-2 text-[11px] text-negative-light dark:text-negative-dark border border-border-light dark:border-border-dark hover:border-negative-light dark:hover:border-negative-dark transition-colors">
+                                <i class="ri-delete-bin-line"></i>
+                            </button>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+
+        <div x-show="activeTab === 'analytics'" class="p-4 md:p-8 space-y-5">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-5">
+                    <p class="text-xs font-medium uppercase tracking-wider mb-4">Помесячное изменение</p>
+                    <div class="h-80"><canvas id="monthlyChart"></canvas></div>
+                </div>
+                <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-5">
+                    <p class="text-xs font-medium uppercase tracking-wider mb-4">Распределение по валютам</p>
+                    <div class="h-80"><canvas id="currencyChart"></canvas></div>
+                </div>
+            </div>
+            <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-5">
+                <p class="text-xs font-medium uppercase tracking-wider mb-4">Топ категорий</p>
+                <div class="h-64"><canvas id="categoryBarChart"></canvas></div>
+            </div>
+        </div>
+
+    </main>
+</div>
+
+<div x-show="accountModal" class="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm" @click.self="accountModal = false">
+    <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-8 w-full max-w-md">
+        <h3 class="text-sm font-semibold uppercase tracking-wider mb-8"
+            x-text="editingAccount ? 'Редактировать' : 'Новый счёт'"></h3>
+        <form @submit.prevent="saveAccount()" class="space-y-5">
+            <div>
+                <label class="block text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-2">Название</label>
+                <input x-model="accountForm.name" required
+                       class="w-full bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-4 py-3 text-sm outline-none focus:border-accent-light dark:focus:border-accent-dark transition-colors">
+            </div>
+            <div>
+                <label class="block text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-2">Категория</label>
+                <div class="relative" x-data="{ open: false }">
+                    <input x-model="accountForm.category"
+                           @focus="open = true"
+                           @blur="setTimeout(() => open = false, 150)"
+                           @input="open = true"
+                           placeholder="Выберите или введите..."
+                           class="w-full bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-4 py-3 text-sm outline-none focus:border-accent-light dark:focus:border-accent-dark transition-colors placeholder:text-muted-light/50 dark:placeholder:text-muted-dark/50">
+                    <div x-show="open" class="absolute top-full left-0 right-0 bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark mt-1 z-10 max-h-40 overflow-y-auto">
+                        <template x-for="cat in categorySuggestions()" :key="cat">
+                            <button type="button" @click="accountForm.category = cat; $el.closest('[x-data]').__x.$data.open = false"
+                                    class="w-full text-left px-4 py-2 text-sm hover:bg-elevated-light dark:hover:bg-elevated-dark transition-colors"
+                                    x-text="cat"></button>
+                        </template>
+                    </div>
+                </div>
+            </div>
+            <div>
+                <label class="block text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-2">Валюта</label>
+                <select x-model="accountForm.currency"
+                        class="w-full bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-4 py-3 text-sm outline-none focus:border-accent-light dark:focus:border-accent-dark transition-colors">
+                    <option value="RUB">RUB</option>
+                    <option value="USD">USD</option>
+                    <option value="EUR">EUR</option>
+                    <option value="CNY">CNY</option>
+                    <option value="USDT">USDT</option>
+                </select>
+            </div>
+            <div class="flex gap-4 justify-end pt-4">
+                <button type="button" @click="accountModal = false"
+                        class="px-6 py-2.5 text-xs text-muted-light dark:text-muted-dark hover:text-accent-light dark:hover:text-accent-dark uppercase tracking-wider transition-colors">Отмена</button>
+                <button type="submit"
+                        class="px-6 py-2.5 text-xs bg-accent-light dark:bg-accent-dark text-surface-light dark:text-surface-dark font-semibold uppercase tracking-wider hover:opacity-85 transition-opacity">Сохранить</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div x-show="balanceModal" class="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm" @click.self="balanceModal = false">
+    <div class="bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark p-8 w-full max-w-md">
+        <h3 class="text-sm font-semibold uppercase tracking-wider mb-1"
+            x-text="'Баланс: ' + (selectedAccount?.name || '')"></h3>
+        <p class="text-xs text-muted-light dark:text-muted-dark mb-8 font-mono" x-text="selectedAccount?.currency"></p>
+        <form @submit.prevent="saveBalance()" class="space-y-5">
+            <div>
+                <label class="block text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-2">Дата</label>
+                <input x-model="balanceForm.date" type="date" required
+                       class="w-full bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-4 py-3 text-sm outline-none focus:border-accent-light dark:focus:border-accent-dark transition-colors">
+            </div>
+            <div>
+                <label class="block text-[11px] text-muted-light dark:text-muted-dark uppercase tracking-wider mb-2">Сумма</label>
+                <input x-model="balanceForm.amount" type="number" step="0.01" required
+                       class="w-full bg-bg-light dark:bg-bg-dark border border-border-light dark:border-border-dark px-4 py-3 text-sm font-mono outline-none focus:border-accent-light dark:focus:border-accent-dark transition-colors">
+            </div>
+            <div class="flex gap-4 justify-end pt-4">
+                <button type="button" @click="balanceModal = false"
+                        class="px-6 py-2.5 text-xs text-muted-light dark:text-muted-dark hover:text-accent-light dark:hover:text-accent-dark uppercase tracking-wider transition-colors">Отмена</button>
+                <button type="submit"
+                        class="px-6 py-2.5 text-xs bg-positive-light dark:bg-positive-dark text-white dark:text-bg-dark font-semibold uppercase tracking-wider hover:opacity-85 transition-opacity">Сохранить</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
